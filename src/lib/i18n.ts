@@ -65,6 +65,22 @@ const translations = {
   yesterday: { te: "నిన్న", en: "Yesterday" },
   dayBefore: { te: "మొన్న", en: "2 days ago" },
 
+  // ── Articles ──
+  articles: { te: "వార్తలు", en: "Articles" },
+  news: { te: "వార్తలు", en: "News" },
+  latestNews: { te: "తాజా వార్తలు", en: "Latest news" },
+  latestNewsSub: { te: "మా విలేకరుల నుండి ఈరోజు వార్తలు", en: "Today's stories from our reporters" },
+  allNews: { te: "అన్ని వార్తలు", en: "All news" },
+  allCategories: { te: "అన్నీ", en: "All" },
+  newsPageSub: { te: "జనసైన్యం విలేకరులు రాసిన తాజా వార్తలు", en: "The latest stories from Janasainyam reporters" },
+  noArticlesYet: { te: "ఈ విభాగంలో ఇంకా వార్తలు లేవు.", en: "No stories in this section yet." },
+  minRead: { te: "{n} నిమిషాల చదువు", en: "{n} min read" },
+  backToNews: { te: "అన్ని వార్తలు", en: "All news" },
+  moreNews: { te: "మరిన్ని వార్తలు", en: "More news" },
+  shareArticle: { te: "ఈ వార్త షేర్ చేయండి", en: "Share this story" },
+  articleShareText: { te: "జనసైన్యం వార్త", en: "Janasainyam news" },
+  readFullPaper: { te: "నేటి పూర్తి పేపర్ చదవండి", en: "Read today's full paper" },
+
   // ── 404 ──
   notFoundTitle: { te: "ఈ పేజీ దొరకలేదు", en: "Page not found" },
   notFoundBody: {

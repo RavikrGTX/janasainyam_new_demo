@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Archive, BookOpen, Home } from "lucide-react";
+import { Archive, BookOpen, Home, Newspaper } from "lucide-react";
 import { useLang } from "@/lib/language";
 import ShareButton from "./ShareButton";
 
@@ -20,6 +20,10 @@ export default function MobileNav() {
         <Link href="/" className={item}>
           <Home className="size-5" />
           {t("home")}
+        </Link>
+        <Link href="/articles" className={item}>
+          <Newspaper className="size-5" />
+          {t("news")}
         </Link>
         <Link href="/epaper" prefetch className="flex flex-1 items-center justify-center">
           <span className="-mt-6 flex size-16 flex-col items-center justify-center rounded-full bg-accent font-telugu text-[11px] font-semibold text-white shadow-lg ring-4 ring-white">

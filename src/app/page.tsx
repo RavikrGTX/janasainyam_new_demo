@@ -7,6 +7,7 @@ import SiteFooter from "@/components/site/SiteFooter";
 import MobileNav from "@/components/site/MobileNav";
 import LatestEdition from "@/components/home/LatestEdition";
 import EditionArchive from "@/components/home/EditionArchive";
+import LatestNews from "@/components/home/LatestNews";
 
 async function Editions() {
   const editions = await getEditions();
@@ -31,6 +32,9 @@ async function Editions() {
   return (
     <>
       <LatestEdition edition={latest} />
+      <Suspense fallback={null}>
+        <LatestNews />
+      </Suspense>
       <EditionArchive editions={older} />
     </>
   );

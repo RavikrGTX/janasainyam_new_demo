@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { BookOpen } from "lucide-react";
+import { Newspaper } from "lucide-react";
 import { T } from "@/lib/language";
 import TodayDate from "./TodayDate";
 import LanguageToggle from "./LanguageToggle";
@@ -32,12 +32,11 @@ export default function SiteHeader() {
           </p>
           <LanguageToggle compact />
           <Link
-            href="/epaper"
-            prefetch
+            href="/articles"
             className="inline-flex h-11 items-center gap-2 rounded-full bg-brand-900 px-3.5 font-telugu text-sm font-semibold text-white shadow-sm hover:bg-brand-800 sm:px-5"
           >
-            <BookOpen className="size-4" />
-            <T k="epaper" />
+            <Newspaper className="size-4" />
+            <T k="articles" />
           </Link>
         </div>
       </div>

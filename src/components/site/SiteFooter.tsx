@@ -31,6 +31,11 @@ export default function SiteFooter() {
                 <T k="pastEditions" />
               </Link>
             </li>
+            <li>
+              <Link href="/articles" className="hover:text-white hover:underline">
+                <T k="articles" />
+              </Link>
+            </li>
           </ul>
         </nav>
 

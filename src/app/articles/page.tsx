@@ -82,7 +82,7 @@ function ListSkeleton() {
 export default function ArticlesPage(props: { searchParams: SearchParams }) {
   return (
     <>
-      <SiteHeader />
+      <SiteHeader section="articles" />
       <main className="container-page pt-6 sm:pt-10">
         <header className="border-b-2 border-brand-900 pb-3">
           <h1 className="font-telugu-serif text-3xl font-bold text-brand-900 sm:text-4xl">

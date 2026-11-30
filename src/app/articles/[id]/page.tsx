@@ -155,7 +155,7 @@ function ArticleSkeleton() {
 export default function ArticlePage(props: { params: Params }) {
   return (
     <>
-      <SiteHeader />
+      <SiteHeader section="articles" />
       <main className="container-page pt-4 sm:pt-8">
         <Suspense fallback={<ArticleSkeleton />}>
           <ArticleBody params={props.params} />

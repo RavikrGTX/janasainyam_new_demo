@@ -1,11 +1,12 @@
 import Image from "next/image";
 import Link from "next/link";
-import { Newspaper } from "lucide-react";
 import { T } from "@/lib/language";
 import TodayDate from "./TodayDate";
 import LanguageToggle from "./LanguageToggle";
+import SectionToggle, { type Section } from "./SectionToggle";
 
-export default function SiteHeader() {
+/** `section` highlights E-Paper or Articles in the header switch. */
+export default function SiteHeader({ section = "epaper" }: { section?: Section }) {
   return (
     <header className="sticky top-0 z-30 border-b border-paper-line bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/85">
       <div className="h-1 bg-gradient-to-r from-brand-900 via-brand-900 to-accent" />
@@ -31,13 +32,7 @@ export default function SiteHeader() {
             <TodayDate />
           </p>
           <LanguageToggle compact />
-          <Link
-            href="/articles"
-            className="inline-flex h-11 items-center gap-2 rounded-full bg-brand-900 px-3.5 font-telugu text-sm font-semibold text-white shadow-sm hover:bg-brand-800 sm:px-5"
-          >
-            <Newspaper className="size-4" />
-            <T k="articles" />
-          </Link>
+          <SectionToggle active={section} />
         </div>
       </div>
     </header>

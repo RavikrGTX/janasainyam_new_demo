@@ -119,14 +119,19 @@ const translations = {
   zoomIn: { te: "పెద్దదిగా", en: "Zoom in" },
   zoomOut: { te: "చిన్నదిగా", en: "Zoom out" },
   clip: { te: "క్లిప్", en: "Clip" },
-  clipHint: { te: "కావలసిన వార్తపై వేలితో బాక్స్ గీయండి", en: "Draw a box around the story you want" },
+  clipHint: {
+    te: "బాక్స్‌ను జరపండి, మూలలను లాగి వార్తను ఎంచుకోండి",
+    en: "Move the box and drag its corners to frame the story",
+  },
+  cropShare: { te: "కట్ చేసి షేర్", en: "Crop & share" },
+  wholePage: { te: "పూర్తి పేజీ", en: "Whole page" },
   cancel: { te: "రద్దు", en: "Cancel" },
   close: { te: "మూసివేయి", en: "Close" },
   resumeAt: { te: "చివరిసారి పేజీ {n} వరకు చదివారు", en: "You stopped at page {n}" },
   continue: { te: "కొనసాగించండి", en: "Continue" },
   gestureHint: {
-    te: "పక్కకు స్వైప్ చేస్తే పేజీ మారుతుంది · రెండు వేళ్లతో జూమ్",
-    en: "Swipe sideways to turn pages · pinch to zoom",
+    te: "పక్కకు స్వైప్ చేస్తే పేజీ మారుతుంది · రెండు వేళ్లతో జూమ్ · ఒకసారి తాకితే మెనూ దాగుతుంది",
+    en: "Swipe to turn pages · pinch to zoom · tap to hide the menu",
   },
   readerShareText: { te: "జనసైన్యం ఈ-పేపర్ – {date}", en: "Janasainyam e-paper – {date}" },
   pageSuffix: { te: " (పేజీ {n})", en: " (page {n})" },
@@ -144,6 +149,15 @@ const translations = {
   copy: { te: "కాపీ", en: "Copy" },
   copied: { te: "కాపీ అయింది", en: "Copied" },
   shareLink: { te: "లింక్ షేర్", en: "Share link" },
+  shareOn: { te: "{app}లో షేర్ చేయండి", en: "Share on {app}" },
+  notePasteImage: {
+    te: "క్లిప్పింగ్ చిత్రం కాపీ అయింది – పోస్ట్‌లో పేస్ట్ (Ctrl+V) చేయండి",
+    en: "Clipping image copied – paste it (Ctrl+V) into your post",
+  },
+  noteInstagramSaved: {
+    te: "చిత్రం సేవ్ అయింది – ఇన్‌స్టాగ్రామ్‌లో అప్‌లోడ్ చేయండి",
+    en: "Image saved – upload it on Instagram",
+  },
   clipCaption: { te: "జనసైన్యం దినపత్రిక – {date}, పేజీ {n}", en: "Janasainyam daily – {date}, page {n}" },
   clipFooter: { te: "ప్రజల పక్షం · తెలుగు దినపత్రిక", en: "People's Voice · Telugu Daily" },
 } satisfies Record<string, Record<Lang, string>>;

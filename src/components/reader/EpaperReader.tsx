@@ -25,8 +25,9 @@ import { useLang } from "@/lib/language";
 import type { TranslationKey } from "@/lib/i18n";
 import LanguageToggle from "@/components/site/LanguageToggle";
 import ClippingModal from "./ClippingModal";
+import CropOverlay, { type CropRect } from "./CropOverlay";
 import PagesSheet from "./PagesSheet";
-import { makeClipping } from "./clipping";
+import { makeClipping, preloadClippingLogo } from "./clipping";
 
 interface EpaperReaderProps {
   edition: Edition;
@@ -40,7 +41,27 @@ const MAX_ZOOM = 4;
 // iOS Safari refuses canvases above ~16.7M pixels; stay under it.
 const MAX_CANVAS_PIXELS = 16_000_000;
 
-const clampZoom = (z: number) => Math.min(Math.max(z, MIN_ZOOM), MAX_ZOOM);
+// A zoom this close to "fit" snaps back to it (and allows page swipes again).
+const FIT_SNAP = 1.05;
+const TURN_MS = 280;
+
+const clampZoom = (z: number) => {
+  const c = Math.min(Math.max(z, MIN_ZOOM), MAX_ZOOM);
+  return c < FIT_SNAP ? 1 : c;
+};
+
+type CachedPage = { scale: number; canvas: HTMLCanvasElement };
+
+function paintCanvas(target: HTMLCanvasElement | null, source: HTMLCanvasElement) {
+  if (!target) return;
+  target.width = source.width;
+  target.height = source.height;
+  target.getContext("2d")?.drawImage(source, 0, 0);
+}
+
+function prefersReducedMotion(): boolean {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
 
 function storageGet(key: string): string | null {
   try {
@@ -68,6 +89,14 @@ export default function EpaperReader({
   const pageBoxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const renderTaskRef = useRef<RenderTask | null>(null);
+  // Page turning: the slider carries the page plus its neighbours left/right.
+  const sliderRef = useRef<HTMLDivElement>(null);
+  const prevCanvasRef = useRef<HTMLCanvasElement>(null);
+  const nextCanvasRef = useRef<HTMLCanvasElement>(null);
+  const turningRef = useRef(false);
+  // Fit-width renders of the current page and its neighbours, for instant turns.
+  const cacheRef = useRef(new Map<number, CachedPage>());
+  const [cacheTick, setCacheTick] = useState(0);
 
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [numPages, setNumPages] = useState(edition.pageCount ?? 0);
@@ -79,12 +108,18 @@ export default function EpaperReader({
   // Natural size of the current page (PDF points) and the width it must fit.
   const [pageSize, setPageSize] = useState<{ w: number; h: number } | null>(null);
   const [availWidth, setAvailWidth] = useState(0);
+  const [vpWidth, setVpWidth] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [rendered, setRendered] = useState(false);
+  // Top/bottom bars; a tap on the page hides them for distraction-free reading.
+  const [chrome, setChrome] = useState(true);
 
   const [pagesOpen, setPagesOpen] = useState(false);
   const [clipMode, setClipMode] = useState(false);
-  const [clipRect, setClipRect] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  // The crop box's starting position (a new key remounts it there); the live
+  // position is kept in cropRectRef so dragging doesn't re-render the reader.
+  const [cropInit, setCropInit] = useState<{ key: number; rect: CropRect } | null>(null);
+  const cropRectRef = useRef<CropRect>({ x: 0, y: 0, w: 1, h: 1 });
   const [clipImage, setClipImage] = useState<string | null>(null);
   const [isFullScreen, setIsFullScreen] = useState(false);
   // Stored as a dictionary key so it follows a language switch.
@@ -95,6 +130,10 @@ export default function EpaperReader({
   const scale = fitScale * zoom;
   const boxW = pageSize ? Math.floor(pageSize.w * scale) : 0;
   const boxH = pageSize ? Math.floor(pageSize.h * scale) : 0;
+  const atFit = zoom === 1;
+  // Neighbours sit just beyond the screen edge, so a turn slides one screen.
+  const sideGap = Math.max(24, (vpWidth - boxW) / 2 + 24);
+  const slideDistance = boxW + sideGap;
 
   const { t, lang } = useLang();
   const dateLabel = formatFullDate(edition.date, lang);
@@ -170,6 +209,7 @@ export default function EpaperReader({
     if (!el) return;
     const measure = () => {
       const pad = window.innerWidth < 640 ? 16 : 48;
+      setVpWidth(el.clientWidth);
       setAvailWidth(Math.max(240, Math.min(el.clientWidth - pad, 960)));
     };
     measure();
@@ -193,46 +233,89 @@ export default function EpaperReader({
   }, [doc, page]);
 
   // ---------------------------------------------------------------- render
+  /** Renders one page off-screen at the given scale (CSS px per PDF point). */
+  const renderOffscreen = useCallback(
+    async (n: number, s: number, onTask: (task: RenderTask) => void) => {
+      if (!doc) return null;
+      const pdfPage = await doc.getPage(n);
+      const viewport = pdfPage.getViewport({ scale: s });
+      let ratio = window.devicePixelRatio || 1;
+      const pixels = viewport.width * viewport.height * ratio * ratio;
+      if (pixels > MAX_CANVAS_PIXELS) ratio *= Math.sqrt(MAX_CANVAS_PIXELS / pixels);
+
+      const off = document.createElement("canvas");
+      off.width = Math.floor(viewport.width * ratio);
+      off.height = Math.floor(viewport.height * ratio);
+      const ctx = off.getContext("2d");
+      if (!ctx) return null;
+      const task = pdfPage.render({
+        canvasContext: ctx,
+        viewport,
+        transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : undefined,
+      });
+      onTask(task);
+      await task.promise;
+      return off;
+    },
+    [doc]
+  );
+
+  const getCached = useCallback(
+    (n: number) => {
+      const entry = cacheRef.current.get(n);
+      return entry && fitScale && entry.scale === fitScale ? entry.canvas : null;
+    },
+    [fitScale]
+  );
+
   useEffect(() => {
     if (!doc || !scale || !canvasRef.current) return;
     let cancelled = false;
+    const extraTasks: RenderTask[] = [];
+
+    // Neighbours at fit width, in the background, so turning is instant.
+    const prefetch = async () => {
+      const keep = new Set([page - 1, page, page + 1]);
+      for (const [n, entry] of cacheRef.current) {
+        if (!keep.has(n) || entry.scale !== fitScale) cacheRef.current.delete(n);
+      }
+      for (const n of [page + 1, page - 1]) {
+        if (cancelled || n < 1 || n > doc.numPages || getCached(n)) continue;
+        try {
+          const off = await renderOffscreen(n, fitScale, (task) => extraTasks.push(task));
+          if (cancelled || !off) return;
+          cacheRef.current.set(n, { scale: fitScale, canvas: off });
+          setCacheTick((tick) => tick + 1);
+        } catch {
+          return; // cancelled or failed – the page renders normally when opened
+        }
+      }
+    };
+
+    // A fit-width copy shows at once (sharp at fit, a preview when zoomed).
+    const cached = getCached(page);
+    if (cached) {
+      paintCanvas(canvasRef.current, cached); // goTo() already marked it rendered
+      if (scale === fitScale) {
+        void prefetch();
+        return () => {
+          cancelled = true;
+          extraTasks.forEach((task) => task.cancel());
+        };
+      }
+    }
 
     // Debounce so pinch/zoom bursts only render once.
     const timer = window.setTimeout(async () => {
       try {
         renderTaskRef.current?.cancel();
-        const pdfPage = await doc.getPage(page);
-        if (cancelled) return;
-
-        const viewport = pdfPage.getViewport({ scale });
-        let ratio = window.devicePixelRatio || 1;
-        const pixels = viewport.width * viewport.height * ratio * ratio;
-        if (pixels > MAX_CANVAS_PIXELS) ratio *= Math.sqrt(MAX_CANVAS_PIXELS / pixels);
-
         // Render off-screen, then swap in: no white flash between pages.
-        const off = document.createElement("canvas");
-        off.width = Math.floor(viewport.width * ratio);
-        off.height = Math.floor(viewport.height * ratio);
-        const offCtx = off.getContext("2d");
-        if (!offCtx) return;
-
-        const task = pdfPage.render({
-          canvasContext: offCtx,
-          viewport,
-          transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : undefined,
-        });
-        renderTaskRef.current = task;
-        await task.promise;
-        if (cancelled || !canvasRef.current) return;
-
-        const canvas = canvasRef.current;
-        canvas.width = off.width;
-        canvas.height = off.height;
-        canvas.getContext("2d")?.drawImage(off, 0, 0);
+        const off = await renderOffscreen(page, scale, (task) => (renderTaskRef.current = task));
+        if (cancelled || !off || !canvasRef.current) return;
+        paintCanvas(canvasRef.current, off);
         setRendered(true);
-
-        // Warm up the next page so turning feels instant.
-        if (page < doc.numPages) doc.getPage(page + 1).catch(() => {});
+        if (scale === fitScale) cacheRef.current.set(page, { scale, canvas: off });
+        void prefetch();
       } catch (err) {
         if ((err as { name?: string })?.name !== "RenderingCancelledException") {
           console.error("Page render failed", err);
@@ -243,8 +326,23 @@ export default function EpaperReader({
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      extraTasks.forEach((task) => task.cancel());
     };
-  }, [doc, page, scale]);
+  }, [doc, page, scale, fitScale, getCached, renderOffscreen]);
+
+  // Paint the neighbour pages that slide in during a swipe.
+  useEffect(() => {
+    if (!atFit) return;
+    for (const [ref, n] of [
+      [prevCanvasRef, page - 1],
+      [nextCanvasRef, page + 1],
+    ] as const) {
+      const cached = getCached(n);
+      if (!ref.current) continue;
+      if (cached) paintCanvas(ref.current, cached);
+      else ref.current.width = 0; // blank page placeholder until it's ready
+    }
+  }, [page, atFit, boxW, cacheTick, getCached]);
 
   // Keep URL + "last page" in sync so links and refreshes land on this page.
   useEffect(() => {
@@ -261,17 +359,60 @@ export default function EpaperReader({
     (target: number) => {
       const max = numPages || 1;
       const next = Math.min(Math.max(target, 1), max);
-      setPage((current) => {
-        if (current === next) return current;
-        viewportRef.current?.scrollTo({ top: 0, left: 0 });
-        return next;
-      });
       setResumePage(null);
+      if (next === page) return;
+      // Show the new page immediately if it's pre-rendered; otherwise a
+      // placeholder rather than the old page under the new number.
+      const cached = getCached(next);
+      if (cached) paintCanvas(canvasRef.current, cached);
+      setRendered(Boolean(cached));
+      viewportRef.current?.scrollTo({ top: 0, left: 0 });
+      setPage(next);
     },
-    [numPages]
+    [numPages, page, getCached]
   );
-  const nextPage = useCallback(() => goTo(page + 1), [goTo, page]);
-  const prevPage = useCallback(() => goTo(page - 1), [goTo, page]);
+
+  const snapBack = useCallback(() => {
+    const slider = sliderRef.current;
+    if (!slider) return;
+    slider.style.transition = "transform 200ms ease-out";
+    slider.style.transform = "";
+    window.setTimeout(() => {
+      slider.style.transition = "";
+    }, 200);
+  }, []);
+
+  /** Turn one page, sliding it away like a real page when at fit width. */
+  const turn = useCallback(
+    (dir: 1 | -1) => {
+      if (turningRef.current) return;
+      const target = page + dir;
+      const max = numPages || 1;
+      const slider = sliderRef.current;
+      if (target < 1 || target > max) {
+        snapBack();
+        return;
+      }
+      if (!slider || !atFit || !boxW || prefersReducedMotion()) {
+        if (slider) slider.style.transform = "";
+        goTo(target);
+        return;
+      }
+      turningRef.current = true;
+      slider.style.transition = `transform ${TURN_MS}ms cubic-bezier(.22,.8,.3,1)`;
+      slider.style.transform = `translateX(${-dir * slideDistance}px)`;
+      window.setTimeout(() => {
+        // Swap the content and jump back in the same frame: seamless.
+        goTo(target);
+        slider.style.transition = "none";
+        slider.style.transform = "";
+        turningRef.current = false;
+      }, TURN_MS);
+    },
+    [page, numPages, atFit, boxW, slideDistance, goTo, snapBack]
+  );
+  const nextPage = useCallback(() => turn(1), [turn]);
+  const prevPage = useCallback(() => turn(-1), [turn]);
 
   // Zoom keeping a focal point (viewport coordinates) steady.
   const pendingFocus = useRef<{ fx: number; fy: number; cx: number; cy: number } | null>(null);
@@ -334,24 +475,34 @@ export default function EpaperReader({
   // --------------------------------------------------------------- gestures
   // Touch: pinch zooms (previewed with a CSS transform, rendered on release),
   // a horizontal swipe turns the page when not zoomed in, double tap zooms.
+  // "pending" = finger down, direction not decided yet; "scroll" = vertical,
+  // left to the browser; "swipe" = horizontal, the page follows the finger.
   const gesture = useRef<{
-    mode: "none" | "swipe" | "pinch";
+    mode: "none" | "pending" | "scroll" | "swipe" | "pinch";
     startX: number;
     startY: number;
+    startT: number;
+    dx: number;
     startDist: number;
     midX: number;
     midY: number;
     ratio: number;
     lastTap: number;
-  }>({ mode: "none", startX: 0, startY: 0, startDist: 0, midX: 0, midY: 0, ratio: 1, lastTap: 0 });
+  }>({ mode: "none", startX: 0, startY: 0, startT: 0, dx: 0, startDist: 0, midX: 0, midY: 0, ratio: 1, lastTap: 0 });
 
   const lastTouchAt = useRef(0);
+  const tapTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(tapTimer.current), []);
 
   const onTouchStart = (e: React.TouchEvent) => {
     lastTouchAt.current = Date.now();
-    if (clipMode) return;
+    // While cropping, one finger belongs to the crop box (or scrolls the
+    // page outside it); only a two-finger pinch is ours.
+    if (turningRef.current || (clipMode && e.touches.length !== 2)) return;
     const g = gesture.current;
     if (e.touches.length === 2) {
+      if (g.mode === "swipe") snapBack();
+      window.clearTimeout(tapTimer.current);
       const [a, b] = [e.touches[0], e.touches[1]];
       g.mode = "pinch";
       g.startDist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
@@ -367,25 +518,52 @@ export default function EpaperReader({
       const t = e.touches[0];
       const now = Date.now();
       if (now - g.lastTap < 300) {
+        // Double tap: zoom in on that spot (hiding the bars), or back to fit.
+        window.clearTimeout(tapTimer.current);
         g.lastTap = 0;
         g.mode = "none";
-        zoomTo(zoom > 1.2 ? 1 : 2.2, { x: t.clientX, y: t.clientY });
+        const zoomIn = zoom === 1;
+        zoomTo(zoomIn ? 2.2 : 1, { x: t.clientX, y: t.clientY });
+        setChrome(!zoomIn);
         return;
       }
-      g.lastTap = now;
-      g.mode = "swipe";
+      g.mode = "pending";
       g.startX = t.clientX;
       g.startY = t.clientY;
+      g.startT = now;
+      g.dx = 0;
     }
   };
 
   const onTouchMove = (e: React.TouchEvent) => {
     const g = gesture.current;
-    if (g.mode !== "pinch" || e.touches.length !== 2) return;
-    const [a, b] = [e.touches[0], e.touches[1]];
-    const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
-    g.ratio = Math.min(Math.max(dist / g.startDist, MIN_ZOOM / zoom), MAX_ZOOM / zoom);
-    if (pageBoxRef.current) pageBoxRef.current.style.transform = `scale(${g.ratio})`;
+    if (g.mode === "pinch") {
+      if (e.touches.length !== 2) return;
+      const [a, b] = [e.touches[0], e.touches[1]];
+      const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      g.ratio = Math.min(Math.max(dist / g.startDist, MIN_ZOOM / zoom), MAX_ZOOM / zoom);
+      if (pageBoxRef.current) pageBoxRef.current.style.transform = `scale(${g.ratio})`;
+      return;
+    }
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - g.startX;
+    const dy = t.clientY - g.startY;
+
+    if (g.mode === "pending") {
+      if (atFit && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        g.mode = "swipe";
+        if (sliderRef.current) sliderRef.current.style.transition = "none";
+      } else if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
+        g.mode = "scroll";
+      }
+    }
+    if (g.mode === "swipe") {
+      // Rubber-band at the first and last page.
+      const atEdge = (dx > 0 && page <= 1) || (dx < 0 && page >= (numPages || 1));
+      g.dx = atEdge ? dx * 0.3 : dx;
+      if (sliderRef.current) sliderRef.current.style.transform = `translateX(${g.dx}px)`;
+    }
   };
 
   const onTouchEnd = (e: React.TouchEvent) => {
@@ -393,18 +571,23 @@ export default function EpaperReader({
     if (g.mode === "pinch") {
       if (e.touches.length > 0) return;
       if (pageBoxRef.current) pageBoxRef.current.style.transform = "";
-      zoomTo(zoom * g.ratio, { x: g.midX, y: g.midY });
+      const target = clampZoom(zoom * g.ratio);
+      zoomTo(target, { x: g.midX, y: g.midY });
+      setChrome(target === 1);
       g.mode = "none";
       return;
     }
-    if (g.mode === "swipe" && zoom <= 1.02) {
-      const t = e.changedTouches[0];
-      const dx = t.clientX - g.startX;
-      const dy = t.clientY - g.startY;
-      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-        if (dx < 0) nextPage();
-        else prevPage();
-      }
+    if (g.mode === "swipe") {
+      const velocity = g.dx / Math.max(1, Date.now() - g.startT); // px per ms
+      const far = Math.abs(g.dx) > slideDistance * 0.22;
+      const flick = Math.abs(velocity) > 0.35 && Math.abs(g.dx) > 30;
+      if (far || flick) turn(g.dx < 0 ? 1 : -1);
+      else snapBack();
+    } else if (g.mode === "pending") {
+      // A plain tap: show/hide the bars – after the double-tap window.
+      g.lastTap = Date.now();
+      window.clearTimeout(tapTimer.current);
+      tapTimer.current = window.setTimeout(() => setChrome((c) => !c), 280);
     }
     g.mode = "none";
   };
@@ -432,40 +615,55 @@ export default function EpaperReader({
   };
 
   // --------------------------------------------------------------- clipping
-  const clipStart = useRef<{ x: number; y: number } | null>(null);
-  const toCanvasPoint = (e: React.PointerEvent) => {
-    const r = canvasRef.current!.getBoundingClientRect();
-    return {
-      x: Math.min(Math.max(e.clientX - r.left, 0), r.width),
-      y: Math.min(Math.max(e.clientY - r.top, 0), r.height),
-    };
+  /** Opens the crop box, centred on the part of the page currently on screen. */
+  const startClip = () => {
+    preloadClippingLogo();
+    setResumePage(null);
+    let rect: CropRect = { x: 0.15, y: 0.1, w: 0.7, h: 0.4 };
+    const box = pageBoxRef.current?.getBoundingClientRect();
+    const vp = viewportRef.current?.getBoundingClientRect();
+    if (box && vp && box.width > 0 && box.height > 0) {
+      // Visible part of the page, leaving room for the bars and the hint.
+      const left = Math.max(box.left, vp.left);
+      const right = Math.min(box.right, vp.right);
+      const top = Math.max(box.top, vp.top + 72);
+      const bottom = Math.min(box.bottom, vp.bottom - 150);
+      if (right - left > 100 && bottom - top > 100) {
+        const side = Math.min(right - left, bottom - top) * 0.72;
+        const cx = (left + right) / 2;
+        const cy = (top + bottom) / 2;
+        rect = {
+          x: (cx - side / 2 - box.left) / box.width,
+          y: (cy - side / 2 - box.top) / box.height,
+          w: side / box.width,
+          h: side / box.height,
+        };
+      }
+    }
+    cropRectRef.current = rect;
+    setCropInit({ key: Date.now(), rect });
+    setClipMode(true);
   };
-  const onClipDown = (e: React.PointerEvent) => {
-    if (!canvasRef.current) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    const p = toCanvasPoint(e);
-    clipStart.current = p;
-    setClipRect({ x0: p.x, y0: p.y, x1: p.x, y1: p.y });
+
+  const selectWholePage = () => {
+    const rect = { x: 0, y: 0, w: 1, h: 1 };
+    cropRectRef.current = rect;
+    setCropInit({ key: Date.now(), rect });
   };
-  const onClipMove = (e: React.PointerEvent) => {
-    if (!clipStart.current || !canvasRef.current) return;
-    const p = toCanvasPoint(e);
-    setClipRect({ x0: clipStart.current.x, y0: clipStart.current.y, x1: p.x, y1: p.y });
-  };
-  const onClipUp = () => {
-    const rect = clipRect;
-    clipStart.current = null;
-    setClipRect(null);
-    if (!rect || !canvasRef.current) return;
-    const x = Math.min(rect.x0, rect.x1);
-    const y = Math.min(rect.y0, rect.y1);
-    const w = Math.abs(rect.x1 - rect.x0);
-    const h = Math.abs(rect.y1 - rect.y0);
-    if (w < 30 || h < 30) return;
-    setClipImage(
-      makeClipping(canvasRef.current, { x, y, w, h }, { dateLabel, site: window.location.host, footer: t("clipFooter") })
-    );
+
+  const confirmClip = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const r = canvas.getBoundingClientRect();
+    const c = cropRectRef.current;
     setClipMode(false);
+    makeClipping(
+      canvas,
+      { x: c.x * r.width, y: c.y * r.height, w: c.w * r.width, h: c.h * r.height },
+      { dateLabel, site: window.location.host, footer: t("clipFooter") }
+    )
+      .then(setClipImage)
+      .catch((err) => console.error("Clipping failed", err));
   };
 
   // ----------------------------------------------------------------- actions
@@ -493,15 +691,9 @@ export default function EpaperReader({
     else void rootRef.current?.requestFullscreen?.();
   };
 
-  const clipBox =
-    clipRect && {
-      left: Math.min(clipRect.x0, clipRect.x1),
-      top: Math.min(clipRect.y0, clipRect.y1),
-      width: Math.abs(clipRect.x1 - clipRect.x0),
-      height: Math.abs(clipRect.y1 - clipRect.y0),
-    };
-
   const coverAspect = pageSize ? `${pageSize.w} / ${pageSize.h}` : "700 / 1024";
+  // Bars always show while something needs them.
+  const showChrome = chrome || clipMode || pagesOpen || error || !doc;
 
   // ------------------------------------------------------------------- view
   return (
@@ -509,8 +701,14 @@ export default function EpaperReader({
       ref={rootRef}
       className="fixed inset-0 z-50 flex h-dvh flex-col bg-reader text-white select-none"
     >
-      {/* Top bar */}
-      <header className="z-20 flex h-14 shrink-0 items-center gap-2 border-b border-white/10 bg-brand-900 px-2 sm:px-4">
+      {/* Top bar (overlays the page; slides away in reading mode) */}
+      <header
+        className={`absolute inset-x-0 top-0 z-20 border-b border-white/10 bg-brand-900/90 pt-[env(safe-area-inset-top)] backdrop-blur-md transition-transform duration-300 ease-out ${
+          showChrome ? "" : "-translate-y-full"
+        }`}
+        aria-hidden={!showChrome}
+      >
+       <div className="flex h-14 items-center gap-2 px-2 sm:px-4">
         <Link
           href="/"
           className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-white/10 active:bg-white/20"
@@ -552,11 +750,16 @@ export default function EpaperReader({
         >
           {isFullScreen ? <Minimize2 className="size-5" /> : <Maximize2 className="size-5" />}
         </button>
+       </div>
       </header>
 
       {/* Loading bar */}
       {progress !== null && (
-        <div className="absolute inset-x-0 top-14 z-30 h-1 bg-white/10" role="progressbar" aria-label={t("loading")}>
+        <div
+          className="absolute inset-x-0 top-[calc(3.5rem+env(safe-area-inset-top))] z-30 h-1 bg-white/10"
+          role="progressbar"
+          aria-label={t("loading")}
+        >
           <div
             className={`h-full bg-accent transition-[width] duration-200 ${progress === 0 ? "w-1/3 animate-loading" : ""}`}
             style={progress > 0 ? { width: `${Math.max(progress * 100, 8)}%` } : undefined}
@@ -567,8 +770,13 @@ export default function EpaperReader({
       {/* Page viewport */}
       <div
         ref={viewportRef}
-        className={`relative flex-1 overflow-auto overscroll-contain ${zoom > 1.02 && !clipMode ? "cursor-grab active:cursor-grabbing" : ""}`}
-        style={{ touchAction: clipMode ? "none" : "pan-x pan-y" }}
+        className={`absolute inset-0 overflow-y-auto overscroll-contain ${!atFit && !clipMode ? "cursor-grab active:cursor-grabbing" : ""}`}
+        style={{
+          // At fit width we handle sideways drags (page turns) ourselves, and
+          // the off-screen neighbour pages must not add a horizontal scroll.
+          overflowX: atFit ? "hidden" : "auto",
+          touchAction: atFit && !clipMode ? "pan-y" : "pan-x pan-y",
+        }}
         onTouchStart={onTouchStart}
         onTouchMove={onTouchMove}
         onTouchEnd={onTouchEnd}
@@ -579,7 +787,7 @@ export default function EpaperReader({
         onDoubleClick={(e) => {
           // Touch double-taps are handled in onTouchStart; ignore the synthetic dblclick.
           if (clipMode || Date.now() - lastTouchAt.current < 800) return;
-          zoomTo(zoom > 1.2 ? 1 : 2, { x: e.clientX, y: e.clientY });
+          zoomTo(zoom === 1 ? 2 : 1, { x: e.clientX, y: e.clientY });
         }}
       >
         {error ? (
@@ -606,7 +814,25 @@ export default function EpaperReader({
             </div>
           </div>
         ) : (
-          <div className="flex min-h-full min-w-fit items-start justify-center px-2 py-3 sm:px-6 sm:py-6">
+          <div className="flex min-h-full min-w-fit items-start justify-center px-2 pb-[calc(4rem+env(safe-area-inset-bottom)+0.75rem)] pt-[calc(3.5rem+env(safe-area-inset-top)+0.75rem)] sm:px-6 sm:pb-[calc(4rem+env(safe-area-inset-bottom)+1.5rem)] sm:pt-[calc(3.5rem+env(safe-area-inset-top)+1.5rem)]">
+           <div ref={sliderRef} className="relative shrink-0 will-change-transform">
+            {/* Neighbour pages, just off-screen, revealed while swiping */}
+            {atFit && boxW > 0 && page > 1 && (
+              <canvas
+                ref={prevCanvasRef}
+                aria-hidden
+                className="pointer-events-none absolute top-0 bg-white shadow-[0_8px_40px_rgba(0,0,0,.45)]"
+                style={{ left: -slideDistance, width: boxW, height: boxH }}
+              />
+            )}
+            {atFit && boxW > 0 && page < numPages && (
+              <canvas
+                ref={nextCanvasRef}
+                aria-hidden
+                className="pointer-events-none absolute top-0 bg-white shadow-[0_8px_40px_rgba(0,0,0,.45)]"
+                style={{ left: slideDistance, width: boxW, height: boxH }}
+              />
+            )}
             <div
               ref={pageBoxRef}
               className="relative shrink-0 bg-white shadow-[0_8px_40px_rgba(0,0,0,.45)] will-change-transform"
@@ -635,27 +861,11 @@ export default function EpaperReader({
                 aria-label={t("pageN", { n: page })}
               />
 
-              {clipMode && (
-                <div
-                  className="absolute inset-0 z-10 cursor-crosshair bg-black/25"
-                  style={{ touchAction: "none" }}
-                  onPointerDown={onClipDown}
-                  onPointerMove={onClipMove}
-                  onPointerUp={onClipUp}
-                  onPointerCancel={() => {
-                    clipStart.current = null;
-                    setClipRect(null);
-                  }}
-                >
-                  {clipBox && (
-                    <div
-                      className="absolute border-2 border-dashed border-accent bg-white/10 shadow-[0_0_0_9999px_rgba(0,0,0,.35)]"
-                      style={clipBox}
-                    />
-                  )}
-                </div>
+              {clipMode && cropInit && (
+                <CropOverlay key={cropInit.key} initial={cropInit.rect} rectRef={cropRectRef} />
               )}
             </div>
+           </div>
           </div>
         )}
 
@@ -683,14 +893,11 @@ export default function EpaperReader({
       </div>
 
       {/* Floating notices */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-24 z-30 flex flex-col items-center gap-2 px-4">
+      <div className="pointer-events-none absolute inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] z-30 flex flex-col items-center gap-2 px-4">
         {clipMode && (
-          <div className="pointer-events-auto flex items-center gap-3 rounded-full bg-accent px-4 py-2 font-telugu text-sm font-semibold shadow-lg">
-            <Scissors className="size-4" />
+          <div className="flex items-center gap-2 rounded-full bg-black/75 px-4 py-2 text-center font-telugu text-sm shadow-lg backdrop-blur">
+            <Scissors className="size-4 shrink-0 text-accent" />
             {t("clipHint")}
-            <button onClick={() => setClipMode(false)} aria-label={t("cancel")} className="-mr-1 grid size-7 place-items-center rounded-full bg-white/20">
-              <X className="size-4" />
-            </button>
           </div>
         )}
         {resumePage && !clipMode && (
@@ -714,8 +921,51 @@ export default function EpaperReader({
         )}
       </div>
 
-      {/* Bottom bar */}
-      <nav className="z-20 shrink-0 border-t border-white/10 bg-brand-900 pb-[env(safe-area-inset-bottom)]">
+      {/* Page counter while the bars are hidden */}
+      {numPages > 0 && (
+        <div
+          className={`pointer-events-none absolute bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] left-1/2 z-20 -translate-x-1/2 rounded-full bg-black/60 px-3 py-1 text-xs font-semibold tabular-nums text-white/90 backdrop-blur transition-opacity duration-300 ${
+            showChrome ? "opacity-0" : "opacity-100"
+          }`}
+          aria-hidden
+        >
+          {page} / {numPages}
+        </div>
+      )}
+
+      {/* Bottom bar (overlays the page; slides away in reading mode) */}
+      <nav
+        className={`absolute inset-x-0 bottom-0 z-20 border-t border-white/10 bg-brand-900/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md transition-transform duration-300 ease-out ${
+          showChrome ? "" : "translate-y-full"
+        }`}
+        aria-hidden={!showChrome}
+      >
+       {clipMode ? (
+        <div className="mx-auto flex h-16 max-w-xl items-center gap-2 px-2">
+          <button
+            onClick={() => setClipMode(false)}
+            className="flex h-12 flex-col items-center justify-center rounded-xl px-3 font-telugu text-[11px] leading-none hover:bg-white/10"
+          >
+            <X className="mb-1 size-5" />
+            {t("cancel")}
+          </button>
+          <button
+            onClick={selectWholePage}
+            className="flex h-12 flex-col items-center justify-center rounded-xl px-3 font-telugu text-[11px] leading-none hover:bg-white/10"
+          >
+            <Maximize2 className="mb-1 size-5" />
+            {t("wholePage")}
+          </button>
+          <button
+            onClick={confirmClip}
+            disabled={!rendered}
+            className="flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-accent font-telugu text-base font-bold shadow-lg hover:bg-accent-dark active:scale-[.98] disabled:opacity-40"
+          >
+            <Scissors className="size-5" />
+            {t("cropShare")}
+          </button>
+        </div>
+       ) : (
         <div className="mx-auto flex h-16 max-w-xl items-center justify-between gap-1 px-2">
           <button
             onClick={prevPage}
@@ -750,7 +1000,7 @@ export default function EpaperReader({
 
           <button
             onClick={() => zoomTo(zoom - 0.5)}
-            disabled={zoom <= MIN_ZOOM}
+            disabled={atFit}
             className="hidden h-12 w-11 place-items-center rounded-xl hover:bg-white/10 disabled:opacity-30 sm:grid"
             aria-label={t("zoomOut")}
           >
@@ -766,18 +1016,15 @@ export default function EpaperReader({
           </button>
 
           <button
-            onClick={() => {
-              setClipMode((m) => !m);
-              setResumePage(null);
-            }}
+            onClick={startClip}
             disabled={!rendered}
-            className={`flex h-12 flex-col items-center justify-center rounded-xl px-3 font-telugu text-[11px] leading-none disabled:opacity-30 ${clipMode ? "bg-accent" : "hover:bg-white/10"}`}
-            aria-pressed={clipMode}
+            className="flex h-12 flex-col items-center justify-center rounded-xl px-3 font-telugu text-[11px] leading-none hover:bg-white/10 disabled:opacity-30"
           >
             <Scissors className="mb-1 size-5" />
             {t("clip")}
           </button>
         </div>
+       )}
       </nav>
 
       <PagesSheet

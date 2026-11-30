@@ -20,6 +20,38 @@ function WhatsAppIcon({ className }: { className?: string }) {
   );
 }
 
+function InstagramIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+      <rect x="3" y="3" width="18" height="18" rx="5" />
+      <circle cx="12" cy="12" r="4" />
+      <circle cx="17.5" cy="6.5" r="1.1" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+function XIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <path d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z" />
+    </svg>
+  );
+}
+
+function FacebookIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <path d="M9.101 23.691v-7.98H6.627v-3.667h2.474v-1.58c0-4.085 1.848-5.978 5.858-5.978.401 0 .955.042 1.468.103a8.68 8.68 0 0 1 1.141.195v3.325a8.623 8.623 0 0 0-.653-.036 26.805 26.805 0 0 0-.733-.009c-.707 0-1.259.096-1.675.309a1.686 1.686 0 0 0-.679.622c-.258.42-.374.995-.374 1.752v1.297h3.919l-.386 2.103-.287 1.564h-3.246v8.245C19.396 23.238 24 18.179 24 12.044c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.628 3.874 10.35 9.101 11.647Z" />
+    </svg>
+  );
+}
+
+const isTouchDevice = () => window.matchMedia("(pointer: coarse)").matches;
+
+function openPopup(url: string) {
+  window.open(url, "_blank", "noopener,noreferrer,width=640,height=560");
+}
+
 async function toFile(dataUrl: string): Promise<File> {
   const blob = await (await fetch(dataUrl)).blob();
   return new File([blob], `janasainyam-clip-${Date.now()}.png`, { type: "image/png" });
@@ -53,6 +85,57 @@ export default function ClippingModal({ imageUrl, dateLabel, page, onClose }: Cl
       `https://api.whatsapp.com/send?text=${encodeURIComponent(`📰 ${caption}\n${window.location.href}`)}`,
       "_blank"
     );
+  };
+
+  // A short note under the buttons explaining what just happened.
+  const [note, setNote] = useState<"notePasteImage" | "noteInstagramSaved" | null>(null);
+  const flashNote = (key: NonNullable<typeof note>) => {
+    setNote(key);
+    window.setTimeout(() => setNote((n) => (n === key ? null : n)), 5000);
+  };
+
+  /** Puts the clip on the clipboard so it can be pasted into a post (desktop). */
+  const copyImageQuietly = async (): Promise<boolean> => {
+    try {
+      const blob = await (await fetch(imageUrl)).blob();
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  // Instagram has no web share link: the phone's share sheet (with the image)
+  // is the only way in; on a computer we save the image for the reader to post.
+  const shareInstagram = async () => {
+    try {
+      const file = await toFile(imageUrl);
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file] });
+        return;
+      }
+    } catch (err) {
+      if ((err as { name?: string })?.name === "AbortError") return;
+    }
+    download();
+    flashNote("noteInstagramSaved");
+  };
+
+  // X and Facebook links can't carry an image; on a computer the clip is
+  // copied first so it can be pasted straight into the post.
+  const shareX = async () => {
+    const copied = !isTouchDevice() && (await copyImageQuietly());
+    const text = `📰 ${caption}`;
+    openPopup(
+      `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(window.location.href)}`
+    );
+    if (copied) flashNote("notePasteImage");
+  };
+
+  const shareFacebook = async () => {
+    const copied = !isTouchDevice() && (await copyImageQuietly());
+    openPopup(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(window.location.href)}`);
+    if (copied) flashNote("notePasteImage");
   };
 
   const copyImage = async () => {
@@ -101,6 +184,37 @@ export default function ClippingModal({ imageUrl, dateLabel, page, onClose }: Cl
             <WhatsAppIcon className="size-6" />
             {t("sendWhatsapp")}
           </button>
+          <div className="grid grid-cols-3 gap-2">
+            <button
+              onClick={shareInstagram}
+              className="flex h-12 items-center justify-center gap-2 rounded-xl bg-[linear-gradient(45deg,#f09433,#e6683c_25%,#dc2743_50%,#cc2366_75%,#bc1888)] text-sm font-semibold text-white shadow-sm hover:brightness-110 active:brightness-95"
+              aria-label={t("shareOn", { app: "Instagram" })}
+            >
+              <InstagramIcon className="size-5" />
+              <span className="hidden min-[400px]:inline">Instagram</span>
+            </button>
+            <button
+              onClick={shareX}
+              className="flex h-12 items-center justify-center gap-2 rounded-xl bg-black text-sm font-semibold text-white shadow-sm hover:bg-neutral-800"
+              aria-label={t("shareOn", { app: "X (Twitter)" })}
+            >
+              <XIcon className="size-4" />
+              <span className="hidden min-[400px]:inline">X</span>
+            </button>
+            <button
+              onClick={shareFacebook}
+              className="flex h-12 items-center justify-center gap-2 rounded-xl bg-[#1877F2] text-sm font-semibold text-white shadow-sm hover:bg-[#166fe0]"
+              aria-label={t("shareOn", { app: "Facebook" })}
+            >
+              <FacebookIcon className="size-5" />
+              <span className="hidden min-[400px]:inline">Facebook</span>
+            </button>
+          </div>
+          {note && (
+            <p className="rounded-xl bg-emerald-50 px-3 py-2 text-center font-telugu text-sm text-emerald-800" role="status">
+              {t(note)}
+            </p>
+          )}
           <div className="grid grid-cols-3 gap-2">
             <button
               onClick={download}

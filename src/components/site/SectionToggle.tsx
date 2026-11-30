@@ -2,17 +2,21 @@ import Link from "next/link";
 import { T } from "@/lib/language";
 import type { TranslationKey } from "@/lib/i18n";
 
-export type Section = "epaper" | "articles";
+export type Section = "epaper" | "articles" | "videos";
 
 const SECTIONS: { value: Section; label: TranslationKey; href: string }[] = [
   { value: "epaper", label: "epaper", href: "/" },
   { value: "articles", label: "articles", href: "/articles" },
+  { value: "videos", label: "videos", href: "/videos" },
 ];
 
-/** Switch between the e-paper and the news articles, styled like the language toggle. */
+/**
+ * Switch between the e-paper, news articles and videos, styled like the
+ * language toggle. Phones use the bottom MobileNav instead (no room here).
+ */
 export default function SectionToggle({ active }: { active: Section }) {
   return (
-    <nav aria-label="E-Paper / Articles" className="inline-flex select-none items-center rounded-full bg-brand-900 p-1 shadow-sm">
+    <nav aria-label="E-Paper / Articles / Videos" className="hidden select-none items-center rounded-full bg-brand-900 p-1 shadow-sm sm:inline-flex">
       {SECTIONS.map(({ value, label, href }) => {
         const on = value === active;
         return (

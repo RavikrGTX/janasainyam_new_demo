@@ -10,7 +10,7 @@ export default function LatestEdition({ edition }: { edition: Edition }) {
   const href = `/epaper/${edition.slug}`;
 
   return (
-    <section className="container-page pt-6 sm:pt-10" aria-labelledby="latest-heading">
+    <section className="container-page overflow-x-clip pt-6 sm:pt-10" aria-labelledby="latest-heading">
       <div className="grid items-center gap-6 md:grid-cols-[minmax(0,420px)_1fr] md:gap-12">
         <CoverLink href={href} date={edition.date} coverUrl={edition.coverUrl} />
 

@@ -8,6 +8,7 @@ import MobileNav from "@/components/site/MobileNav";
 import LatestEdition from "@/components/home/LatestEdition";
 import EditionArchive from "@/components/home/EditionArchive";
 import LatestNews from "@/components/home/LatestNews";
+import LatestVideos from "@/components/home/LatestVideos";
 
 async function Editions() {
   const editions = await getEditions();
@@ -34,6 +35,9 @@ async function Editions() {
       <LatestEdition edition={latest} />
       <Suspense fallback={null}>
         <LatestNews />
+      </Suspense>
+      <Suspense fallback={null}>
+        <LatestVideos />
       </Suspense>
       <EditionArchive editions={older} />
     </>

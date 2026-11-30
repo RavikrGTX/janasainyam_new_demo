@@ -1,6 +1,7 @@
 // News articles written in the admin portal (stored as WordPress posts).
 import { cacheLife, cacheTag } from "next/cache";
 import sanitizeHtml from "sanitize-html";
+import { getVideoCategoryId, VIDEO_CATEGORY_SLUG } from "./videos";
 
 export interface ArticleCategory {
   id: number;
@@ -82,7 +83,7 @@ function toSummary(post: WpPost): ArticleSummary {
   const sizes = media?.media_details?.sizes;
   const terms = (post._embedded?.["wp:term"] ?? [])
     .flat()
-    .filter((t) => t.taxonomy === "category" && t.slug !== "uncategorized");
+    .filter((t) => t.taxonomy === "category" && t.slug !== "uncategorized" && t.slug !== VIDEO_CATEGORY_SLUG);
   const words = toText(post.content.rendered).split(" ").filter(Boolean).length;
 
   return {
@@ -121,6 +122,9 @@ export async function getArticles(options: { category?: number; limit?: number }
 
   const params = new URLSearchParams({ per_page: String(options.limit ?? 30), status: "publish" });
   if (options.category) params.set("categories", String(options.category));
+  // Videos are posts too – keep them out of the news.
+  const videoCat = await getVideoCategoryId();
+  if (videoCat) params.set("categories_exclude", String(videoCat));
   const posts = await wpGet<WpPost[]>(`/posts?${params}&${EMBED}`);
   return Array.isArray(posts) ? posts.map(toSummary) : [];
 }
@@ -145,6 +149,6 @@ export async function getArticleCategories(): Promise<(ArticleCategory & { count
     "/categories?per_page=100&hide_empty=true&orderby=count&order=desc&_fields=id,name,slug,count"
   );
   return Array.isArray(cats)
-    ? cats.filter((c) => c.slug !== "uncategorized").map((c) => ({ ...c, name: toText(c.name) }))
+    ? cats.filter((c) => c.slug !== "uncategorized" && c.slug !== VIDEO_CATEGORY_SLUG).map((c) => ({ ...c, name: toText(c.name) }))
     : [];
 }

@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { revalidateTag } from "next/cache";
 import { timingSafeEqual } from "node:crypto";
 
-// Called by the admin portal after it saves an article or edition, so the
+// Called by the admin portal after it saves an article, edition or video, so the
 // change shows on the site immediately instead of within the next minute.
-const ALLOWED_TAGS = new Set(["articles", "editions"]);
+const ALLOWED_TAGS = new Set(["articles", "editions", "videos"]);
 
 function secretMatches(given: string | null): boolean {
   const expected = process.env.REVALIDATE_SECRET;

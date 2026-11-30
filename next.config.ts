@@ -19,6 +19,12 @@ const nextConfig: NextConfig = {
         hostname: "janasainyam.in",
         pathname: "/**",
       },
+      // YouTube video thumbnails
+      {
+        protocol: "https",
+        hostname: "i.ytimg.com",
+        pathname: "/vi/**",
+      },
     ],
   },
   cacheComponents: true,

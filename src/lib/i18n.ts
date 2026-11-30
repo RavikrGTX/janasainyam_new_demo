@@ -79,6 +79,17 @@ const translations = {
   moreNews: { te: "మరిన్ని వార్తలు", en: "More news" },
   shareArticle: { te: "ఈ వార్త షేర్ చేయండి", en: "Share this story" },
   articleShareText: { te: "జనసైన్యం వార్త", en: "Janasainyam news" },
+
+  // ── Videos ──
+  videos: { te: "వీడియోలు", en: "Videos" },
+  videosPageSub: { te: "జనసైన్యం వీడియో వార్తలు", en: "Video news from Janasainyam" },
+  latestVideosSub: { te: "తాజా వీడియో వార్తలు చూడండి", en: "Watch the latest video news" },
+  allVideos: { te: "అన్ని వీడియోలు", en: "All videos" },
+  moreVideos: { te: "మరిన్ని వీడియోలు", en: "More videos" },
+  noVideosYet: { te: "ఇంకా వీడియోలు లేవు.", en: "No videos yet." },
+  playVideo: { te: "వీడియో ప్లే చేయండి: {title}", en: "Play video: {title}" },
+  watchOnYoutube: { te: "యూట్యూబ్‌లో చూడండి", en: "Watch on YouTube" },
+  backToVideos: { te: "అన్ని వీడియోలు", en: "All videos" },
   readFullPaper: { te: "నేటి పూర్తి పేపర్ చదవండి", en: "Read today's full paper" },
 
   // ── 404 ──

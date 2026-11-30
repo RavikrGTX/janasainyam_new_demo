@@ -5,7 +5,7 @@ import TodayDate from "./TodayDate";
 import LanguageToggle from "./LanguageToggle";
 import SectionToggle, { type Section } from "./SectionToggle";
 
-/** `section` highlights E-Paper or Articles in the header switch. */
+/** `section` highlights E-Paper, Articles or Videos in the header switch. */
 export default function SiteHeader({ section = "epaper" }: { section?: Section }) {
   return (
     <header className="sticky top-0 z-30 border-b border-paper-line bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/85">

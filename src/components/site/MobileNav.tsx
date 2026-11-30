@@ -1,9 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { Archive, BookOpen, Home, Newspaper } from "lucide-react";
+import { Archive, BookOpen, Home, MonitorPlay, Newspaper } from "lucide-react";
 import { useLang } from "@/lib/language";
-import ShareButton from "./ShareButton";
 
 const item =
   "flex flex-1 flex-col items-center justify-center gap-0.5 font-telugu text-[11px] font-medium text-slate-600 active:bg-slate-100";
@@ -31,11 +30,14 @@ export default function MobileNav() {
             {t("read")}
           </span>
         </Link>
+        <Link href="/videos" className={item}>
+          <MonitorPlay className="size-5" />
+          {t("videos")}
+        </Link>
         <Link href="/#archive" className={item}>
           <Archive className="size-5" />
           {t("pastPapers")}
         </Link>
-        <ShareButton text={t("shareSiteText")} path="/" label={t("share")} className={item} />
       </div>
     </nav>
   );

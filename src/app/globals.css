@@ -1,40 +1,49 @@
 @import "tailwindcss";
 
 @theme {
-  --color-newspaper-50: #f0f4fa;
-  --color-newspaper-100: #e2eaf4;
-  --color-newspaper-200: #c6d5e9;
-  --color-newspaper-300: #9cb8da;
-  --color-newspaper-400: #6a94c6;
-  --color-newspaper-500: #4272ae;
-  --color-newspaper-600: #295593;
-  --color-newspaper-700: #1f4277;
-  --color-newspaper-800: #193661;
-  --color-newspaper-900: #0f2b5c;
-  --color-newspaper-950: #081733;
+  /* Brand: masthead navy + editorial red */
+  --color-brand-50: #eef3fa;
+  --color-brand-100: #dbe6f7;
+  --color-brand-700: #1f4277;
+  --color-brand-800: #193661;
+  --color-brand-900: #0f2b5c;
+  --color-brand-950: #081733;
+  --color-accent: #c9182b;
+  --color-accent-dark: #a31222;
 
-  --color-editorial-red: #c9182b;
-  --color-editorial-red-dark: #990f1d;
-  --color-editorial-border: #e2e8f0;
-  --color-editorial-surface: #f8fafc;
-  --color-editorial-muted: #64748b;
+  /* Surfaces */
+  --color-paper: #f6f3ec; /* warm newsprint background */
+  --color-paper-line: #e4ddcf;
+  --color-ink: #1c1917;
+  --color-reader: #26292e; /* reader backdrop: makes the page pop */
 
-  --font-telugu: var(--font-telugu-sans), "Noto Sans Telugu", system-ui, -apple-system, sans-serif;
+  --font-telugu: var(--font-telugu-sans), "Noto Sans Telugu", system-ui, sans-serif;
   --font-telugu-serif: var(--font-telugu-serif), "Noto Serif Telugu", Georgia, serif;
-  --font-sans: var(--font-inter), system-ui, -apple-system, sans-serif;
+  --font-sans: var(--font-telugu-sans), var(--font-inter), system-ui, sans-serif;
+
+  --animate-loading: loading 1.2s ease-in-out infinite;
 }
 
-:root {
-  --newspaper-blue: #0f2b5c;
-  --newspaper-blue-dark: #081733;
-  --newspaper-blue-light: #1f4277;
-  --newspaper-red: #c9182b;
-  --newspaper-bg: #ffffff;
-  --newspaper-surface: #f8fafc;
-  --newspaper-border: #e2e8f0;
+@keyframes loading {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
 }
 
-/* Ensure Telugu typography has comfortable line height for conjunct glyphs */
+html {
+  -webkit-tap-highlight-color: transparent;
+  text-size-adjust: 100%;
+}
+
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+
+/* Telugu conjuncts need generous line height */
 .font-telugu {
   font-family: var(--font-telugu);
   line-height: 1.65;
@@ -42,44 +51,40 @@
 
 .font-telugu-serif {
   font-family: var(--font-telugu-serif);
-  line-height: 1.65;
+  line-height: 1.45;
 }
 
-/* Editorial newspaper specific helpers */
-.editorial-container {
+.container-page {
   width: 100%;
-  max-width: 1280px;
-  margin-left: auto;
-  margin-right: auto;
-  padding-left: 1rem;
-  padding-right: 1rem;
+  max-width: 1200px;
+  margin-inline: auto;
+  padding-inline: 1rem;
 }
 
 @media (min-width: 640px) {
-  .editorial-container {
-    padding-left: 1.5rem;
-    padding-right: 1.5rem;
+  .container-page {
+    padding-inline: 1.5rem;
   }
 }
 
-@media (min-width: 1024px) {
-  .editorial-container {
-    padding-left: 2rem;
-    padding-right: 2rem;
+/* Hide scrollbar on horizontal chip rows while keeping them scrollable */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
-}
-
-/* Editorial rule lines */
-.editorial-divider {
-  border-bottom: 1px solid #e2e8f0;
-}
-
-.editorial-divider-thick {
-  border-bottom: 2px solid #0f2b5c;
-}
-
-.editorial-divider-double {
-  border-top: 1px solid #0f2b5c;
-  border-bottom: 3px solid #0f2b5c;
-  height: 6px;
 }

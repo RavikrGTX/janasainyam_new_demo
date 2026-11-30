@@ -1,235 +1,132 @@
 "use client";
 
 import { useState } from "react";
-import {
-  Download,
-  Share2,
-  X,
-  Check,
-  Copy,
-} from "lucide-react";
+import { Check, Copy, Download, Share2, X } from "lucide-react";
+import { useLang } from "@/lib/language";
 
 interface ClippingModalProps {
-  isOpen: boolean;
-  onClose: () => void;
   imageUrl: string;
-  editionTitle: string;
-  editionDate?: string;
+  dateLabel: string;
+  page: number;
+  onClose: () => void;
 }
 
-export default function ClippingModal({
-  isOpen,
-  onClose,
-  imageUrl,
-  editionTitle,
-  editionDate,
-}: ClippingModalProps) {
-  const [copiedLink, setCopiedLink] = useState(false);
-  const [sharing, setSharing] = useState(false);
+function WhatsAppIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0 0 12.04 2m.01 1.67c2.2 0 4.26.86 5.82 2.42a8.2 8.2 0 0 1 2.41 5.83c0 4.54-3.7 8.23-8.24 8.23-1.48 0-2.93-.39-4.19-1.15l-.3-.17-3.12.82.83-3.04-.2-.32a8.19 8.19 0 0 1-1.26-4.38c0-4.54 3.7-8.24 8.25-8.24" />
+      <path d="M8.53 7.33c-.16 0-.43.06-.66.31-.22.25-.87.85-.87 2.07s.89 2.4 1.01 2.56c.12.17 1.75 2.67 4.24 3.73.59.27 1.05.42 1.41.53.59.19 1.13.16 1.56.1.48-.07 1.47-.6 1.67-1.18.21-.58.21-1.07.15-1.18-.07-.1-.23-.16-.48-.27-.25-.14-1.47-.74-1.69-.82-.23-.08-.39-.12-.56.12-.16.25-.64.81-.78.97-.15.17-.29.19-.53.07-.26-.13-1.06-.39-2-1.23-.74-.66-1.23-1.47-1.38-1.72-.12-.24-.01-.39.11-.5.11-.11.27-.29.37-.44.13-.14.17-.25.25-.41.08-.17.04-.31-.02-.43-.06-.11-.56-1.35-.77-1.84-.2-.48-.4-.42-.56-.43h-.48z" />
+    </svg>
+  );
+}
 
-  if (!isOpen || !imageUrl) return null;
+async function toFile(dataUrl: string): Promise<File> {
+  const blob = await (await fetch(dataUrl)).blob();
+  return new File([blob], `janasainyam-clip-${Date.now()}.png`, { type: "image/png" });
+}
 
-  const shareText = `జనసైన్యం దినపత్రిక వార్తా క్లిప్పింగ్ - ${editionTitle} (${editionDate || "ఈ-పేపర్"})\nమరిన్ని వార్తల కోసం: ${typeof window !== "undefined" ? window.location.href : ""}`;
+export default function ClippingModal({ imageUrl, dateLabel, page, onClose }: ClippingModalProps) {
+  const [copied, setCopied] = useState(false);
+  const { t } = useLang();
+  const caption = t("clipCaption", { date: dateLabel, n: page });
 
-  // Direct download
-  const handleDownload = () => {
-    const link = document.createElement("a");
-    link.href = imageUrl;
-    link.download = `janasainyam-clipping-${Date.now()}.png`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  const download = () => {
+    const a = document.createElement("a");
+    a.href = imageUrl;
+    a.download = `janasainyam-clip-${Date.now()}.png`;
+    a.click();
   };
 
-  // Native share with file support (WhatsApp, Telegram, etc.)
-  const handleNativeShare = async () => {
+  // Shares the picture itself where the phone allows it (WhatsApp, Telegram…),
+  // otherwise shares the page link.
+  const shareImage = async () => {
     try {
-      setSharing(true);
-      // Convert data URL to Blob/File for native image sharing
-      const res = await fetch(imageUrl);
-      const blob = await res.blob();
-      const file = new File([blob], "janasainyam-news-clipping.png", {
-        type: "image/png",
-      });
-
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({
-          files: [file],
-          title: "జనసైన్యం వార్తా క్లిప్పింగ్",
-          text: shareText,
-        });
-      } else if (navigator.share) {
-        await navigator.share({
-          title: "జనసైన్యం వార్తా క్లిప్పింగ్",
-          text: shareText,
-          url: window.location.href,
-        });
-      } else {
-        handleWhatsAppShare();
+      const file = await toFile(imageUrl);
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], text: `${caption}\n${window.location.href}` });
+        return;
       }
-    } catch {
-      // User cancelled or unsupported
-    } finally {
-      setSharing(false);
+    } catch (err) {
+      if ((err as { name?: string })?.name === "AbortError") return;
     }
-  };
-
-  // WhatsApp direct share
-  const handleWhatsAppShare = () => {
-    const encodedText = encodeURIComponent(
-      `📰 *జనసైన్యం దినపత్రిక వార్తా కథనం*\n${editionTitle}\n\nపూర్తి ఈ-పేపర్ చదవడానికి క్లిక్ చేయండి:\n${window.location.href}`
-    );
-    window.open(`https://api.whatsapp.com/send?text=${encodedText}`, "_blank");
-  };
-
-  // Facebook share
-  const handleFacebookShare = () => {
-    const shareUrl = encodeURIComponent(window.location.href);
     window.open(
-      `https://www.facebook.com/sharer/sharer.php?u=${shareUrl}`,
-      "_blank",
-      "width=600,height=500"
+      `https://api.whatsapp.com/send?text=${encodeURIComponent(`📰 ${caption}\n${window.location.href}`)}`,
+      "_blank"
     );
   };
 
-  // Twitter / X share
-  const handleTwitterShare = () => {
-    const text = encodeURIComponent(
-      `జనసైన్యం దినపత్రిక వార్తా క్లిప్పింగ్: ${editionTitle}`
-    );
-    const shareUrl = encodeURIComponent(window.location.href);
-    window.open(
-      `https://twitter.com/intent/tweet?text=${text}&url=${shareUrl}`,
-      "_blank",
-      "width=600,height=500"
-    );
-  };
-
-  // Copy Image to clipboard
-  const handleCopyImage = async () => {
+  const copyImage = async () => {
     try {
-      const res = await fetch(imageUrl);
-      const blob = await res.blob();
-      if (navigator.clipboard && navigator.clipboard.write) {
-        await navigator.clipboard.write([
-          new ClipboardItem({ "image/png": blob }),
-        ]);
-        setCopiedLink(true);
-        setTimeout(() => setCopiedLink(false), 2500);
-      } else {
-        navigator.clipboard.writeText(window.location.href);
-        setCopiedLink(true);
-        setTimeout(() => setCopiedLink(false), 2500);
-      }
+      const blob = await (await fetch(imageUrl)).blob();
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
     } catch {
-      navigator.clipboard.writeText(window.location.href);
-      setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 2500);
+      await navigator.clipboard?.writeText(window.location.href).catch(() => {});
     }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 2200);
   };
 
   return (
-    <div className="fixed inset-0 z-60 bg-black/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 animate-in fade-in">
-      <div className="bg-white rounded-lg shadow-2xl max-w-2xl w-full max-h-[92vh] flex flex-col overflow-hidden border border-slate-300">
-        {/* Header */}
-        <div className="bg-[#0f2b5c] text-white px-5 py-3.5 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="font-telugu font-bold text-sm sm:text-base">
-              వార్తా క్లిప్పింగ్ (News Clipping Ready)
-            </span>
-          </div>
+    <div
+      className="fixed inset-0 z-60 flex items-end justify-center bg-black/75 backdrop-blur-sm sm:items-center sm:p-6"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-label={t("clipping")}
+        className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-white text-slate-900 shadow-2xl sm:rounded-3xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <header className="flex items-center justify-between px-5 py-4">
+          <h2 className="font-telugu text-lg font-bold">{t("clipReady")}</h2>
           <button
             onClick={onClose}
-            className="p-1 rounded hover:bg-white/20 transition cursor-pointer"
-            title="మూసివేయి"
+            className="grid size-11 place-items-center rounded-full bg-slate-100 hover:bg-slate-200"
+            aria-label={t("close")}
           >
-            <X className="w-5 h-5 text-white" />
+            <X className="size-5" />
           </button>
+        </header>
+
+        <div className="flex flex-1 items-center justify-center overflow-auto bg-paper px-4 py-4">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={imageUrl} alt={t("clipAlt")} className="max-h-[50dvh] max-w-full rounded shadow-md" />
         </div>
 
-        {/* Clipped Image Preview Box */}
-        <div className="flex-1 overflow-auto p-4 sm:p-6 bg-slate-100 flex items-center justify-center">
-          <div className="relative shadow-lg border border-slate-300 bg-white rounded-xs overflow-hidden max-h-[60vh] flex items-center justify-center">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={imageUrl}
-              alt="కత్తిరించిన వార్తా భాగం"
-              className="max-h-[58vh] max-w-full object-contain"
-            />
-          </div>
-        </div>
-
-        {/* Share & Download Actions */}
-        <div className="bg-slate-50 border-t border-slate-200 p-3 sm:p-5 space-y-3">
-          {/* Primary Quick Share Bar */}
-          <div className="flex flex-col sm:flex-row gap-2">
-            {/* WhatsApp Share - Most used */}
+        <div className="space-y-2 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <button
+            onClick={shareImage}
+            className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#25D366] font-telugu text-base font-bold text-white shadow-sm hover:bg-[#1fb857] active:bg-[#1da850]"
+          >
+            <WhatsAppIcon className="size-6" />
+            {t("sendWhatsapp")}
+          </button>
+          <div className="grid grid-cols-3 gap-2">
             <button
-              onClick={handleWhatsAppShare}
-              className="flex-1 flex items-center justify-center gap-2 py-3 px-4 bg-[#25D366] hover:bg-[#20ba59] active:bg-[#1da850] text-white rounded-md font-telugu text-sm font-bold shadow-sm transition cursor-pointer"
+              onClick={download}
+              className="flex h-12 flex-col items-center justify-center rounded-xl bg-slate-100 font-telugu text-xs font-semibold hover:bg-slate-200"
             >
-              <svg className="w-5 h-5 fill-current shrink-0" viewBox="0 0 24 24">
-                <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91C2.13 13.66 2.59 15.36 3.45 16.86L2.05 22L7.3 20.62C8.75 21.41 10.38 21.83 12.04 21.83C17.5 21.83 21.95 17.38 21.95 11.92C21.95 9.27 20.92 6.78 19.05 4.91C17.18 3.03 14.69 2 12.04 2M12.05 3.67C14.25 3.67 16.31 4.53 17.87 6.09C19.42 7.65 20.28 9.72 20.28 11.92C20.28 16.46 16.58 20.15 12.04 20.15C10.56 20.15 9.11 19.76 7.85 19L7.55 18.83L4.43 19.65L5.26 16.61L5.06 16.29C4.24 14.99 3.81 13.47 3.81 11.91C3.81 7.37 7.5 3.67 12.05 3.67Z" />
-              </svg>
-              <span>వాట్సాప్‌లో షేర్ చేయండి (WhatsApp)</span>
+              <Download className="mb-0.5 size-4" /> {t("save")}
             </button>
-
-            {/* Native Device Share (Shares the cropped picture) */}
             <button
-              onClick={handleNativeShare}
-              disabled={sharing}
-              className="flex items-center justify-center gap-1.5 py-3 px-4 bg-[#0f2b5c] hover:bg-[#193661] text-white rounded-md font-telugu text-sm font-semibold shadow-sm transition cursor-pointer"
+              onClick={copyImage}
+              className="flex h-12 flex-col items-center justify-center rounded-xl bg-slate-100 font-telugu text-xs font-semibold hover:bg-slate-200"
             >
-              <Share2 className="w-4 h-4 shrink-0" />
-              <span>షేర్ (Share)</span>
+              {copied ? <Check className="mb-0.5 size-4 text-emerald-600" /> : <Copy className="mb-0.5 size-4" />}
+              {copied ? t("copied") : t("copy")}
             </button>
-          </div>
-
-          {/* Secondary Actions */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
             <button
-              onClick={handleDownload}
-              className="flex items-center justify-center gap-1.5 py-2 px-3 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded font-telugu text-xs font-semibold shadow-2xs transition cursor-pointer"
+              onClick={async () => {
+                if (navigator.share) {
+                  await navigator.share({ text: caption, url: window.location.href }).catch(() => {});
+                } else {
+                  await navigator.clipboard?.writeText(window.location.href).catch(() => {});
+                  setCopied(true);
+                }
+              }}
+              className="flex h-12 flex-col items-center justify-center rounded-xl bg-slate-100 font-telugu text-xs font-semibold hover:bg-slate-200"
             >
-              <Download className="w-4 h-4 text-slate-600" />
-              <span>డౌన్‌లోడ్</span>
-            </button>
-
-            <button
-              onClick={handleCopyImage}
-              className="flex items-center justify-center gap-1.5 py-2 px-3 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded font-telugu text-xs font-semibold shadow-2xs transition cursor-pointer"
-            >
-              {copiedLink ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4 text-slate-600" />}
-              <span>{copiedLink ? "కాపీ అయింది!" : "కాపీ (Copy)"}</span>
-            </button>
-
-            <button
-              onClick={handleFacebookShare}
-              className="flex items-center justify-center gap-1.5 py-2 px-3 bg-white hover:bg-slate-100 text-[#1877F2] border border-slate-300 rounded font-telugu text-xs font-semibold shadow-2xs transition cursor-pointer"
-            >
-              <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
-                <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
-              </svg>
-              <span>ఫేస్‌బుక్</span>
-            </button>
-
-            <button
-              onClick={handleTwitterShare}
-              className="flex items-center justify-center gap-1.5 py-2 px-3 bg-white hover:bg-slate-100 text-slate-900 border border-slate-300 rounded font-telugu text-xs font-semibold shadow-2xs transition cursor-pointer"
-            >
-              <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
-                <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
-              </svg>
-              <span>ట్విట్టర్ (X)</span>
-            </button>
-          </div>
-
-          <div className="flex items-center justify-end pt-2 border-t border-slate-200 text-xs">
-            <button
-              onClick={onClose}
-              className="text-slate-500 hover:text-slate-800 transition font-telugu cursor-pointer"
-            >
-              మళ్లీ చదవండి (Back to Reading)
+              <Share2 className="mb-0.5 size-4" /> {t("shareLink")}
             </button>
           </div>
         </div>

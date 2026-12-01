@@ -154,6 +154,10 @@ const translations = {
     te: "క్లిప్పింగ్ చిత్రం కాపీ అయింది – పోస్ట్‌లో పేస్ట్ (Ctrl+V) చేయండి",
     en: "Clipping image copied – paste it (Ctrl+V) into your post",
   },
+  noteInstagramOpening: {
+    te: "చిత్రం ఫోన్‌లో సేవ్ అయింది – ఇన్‌స్టాగ్రామ్‌లో + నొక్కి దాన్ని ఎంచుకోండి",
+    en: "Image saved to your phone – in Instagram tap + and pick it",
+  },
   noteInstagramSaved: {
     te: "చిత్రం సేవ్ అయింది – ఇన్‌స్టాగ్రామ్‌లో అప్‌లోడ్ చేయండి",
     en: "Image saved – upload it on Instagram",

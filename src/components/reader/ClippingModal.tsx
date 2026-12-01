@@ -47,6 +47,7 @@ function FacebookIcon({ className }: { className?: string }) {
 }
 
 const isTouchDevice = () => window.matchMedia("(pointer: coarse)").matches;
+const isAndroid = () => /Android/i.test(navigator.userAgent);
 
 function openPopup(url: string) {
   window.open(url, "_blank", "noopener,noreferrer,width=640,height=560");
@@ -88,7 +89,7 @@ export default function ClippingModal({ imageUrl, dateLabel, page, onClose }: Cl
   };
 
   // A short note under the buttons explaining what just happened.
-  const [note, setNote] = useState<"notePasteImage" | "noteInstagramSaved" | null>(null);
+  const [note, setNote] = useState<"notePasteImage" | "noteInstagramSaved" | "noteInstagramOpening" | null>(null);
   const flashNote = (key: NonNullable<typeof note>) => {
     setNote(key);
     window.setTimeout(() => setNote((n) => (n === key ? null : n)), 5000);
@@ -105,9 +106,22 @@ export default function ClippingModal({ imageUrl, dateLabel, page, onClose }: Cl
     }
   };
 
-  // Instagram has no web share link: the phone's share sheet (with the image)
-  // is the only way in; on a computer we save the image for the reader to post.
+  // Instagram has no web share link, and a website can't aim the phone's share
+  // sheet at one app (Android lists WhatsApp etc. first). So on Android we save
+  // the clip and open the Instagram app, where it's the newest gallery photo.
+  // iPhone downloads don't reach Photos, so there the share sheet (which shows
+  // Instagram's Feed/Stories targets) is the best route. Computers: save it.
   const shareInstagram = async () => {
+    if (isAndroid()) {
+      download();
+      flashNote("noteInstagramOpening");
+      window.setTimeout(() => {
+        window.location.href =
+          "intent://instagram.com/#Intent;package=com.instagram.android;scheme=https;" +
+          `S.browser_fallback_url=${encodeURIComponent("https://www.instagram.com/")};end`;
+      }, 700);
+      return;
+    }
     try {
       const file = await toFile(imageUrl);
       if (navigator.canShare?.({ files: [file] })) {
